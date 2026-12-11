@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>CloudPulse – Website Uptime &amp; Performance Monitor</title>
+  <meta name="description" content="CloudPulse is a website uptime and performance monitor dashboard. It replays web server access logs in real time, supports folder and multi-file log uploads, monitors live HTTP endpoints, and tracks SLA compliance across three cloud regions.">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header & Navigation -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-icon" aria-hidden="true">☁</div>
+          <div>
+            <div class="brand-title">
+              <h1>CloudPulse</h1>
+              <span class="status-dot-badge" id="globalHealthBadge">
+                <span class="dot ok"></span>
+                <span id="globalHealthText">Operational</span>
+              </span>
+            </div>
+            <p class="brand-sub">Website Uptime &amp; Performance Monitor · cloud-hosted health from live logs &amp; probes</p>
+          </div>
+        </div>
+
+        <div class="toolbar">
+          <button class="btn primary" id="btnPause" type="button">⏸ Pause</button>
+          <select id="speedSelect" aria-label="Stream replay speed">
+            <option value="2">Speed: Slow (2/s)</option>
+            <option value="8" selected>Speed: Normal (8/s)</option>
+            <option value="25">Speed: Fast (25/s)</option>
+            <option value="80">Speed: Turbo (80/s)</option>
+          </select>
+          <label class="btn file-btn" title="Upload a single Apache/Nginx or Kaggle log file">
+            Upload Log File
+            <input id="fileInput" type="file" accept=".log,.txt,.csv,text/plain" hidden>
+          </label>
+          <label class="btn file-btn" title="Upload all log files inside a folder">
+            Upload Folder
+            <input id="folderInput" type="file" webkitdirectory directory multiple hidden>
+          </label>
+          <button class="btn" id="btnReset" type="button">Reset</button>
+          <button class="btn icon-btn" id="btnTheme" type="button" title="Toggle light/dark theme" aria-label="Toggle color theme">🌓</button>
+        </div>
+      </div>
+
+      <nav class="nav-tabs" aria-label="Primary navigation">
+        <button class="nav-tab active" data-view="dashboard" type="button">Live Dashboard</button>
+        <button class="nav-tab" data-view="monitors" type="button">Website Monitors <span class="tab-count" id="navMonitorCount">3</span></button>
+        <button class="nav-tab" data-view="uploads" type="button">Folder &amp; Log Upload <span class="tab-count" id="navFileCount">0</span></button>
+        <button class="nav-tab" data-view="incidents" type="button">Incidents &amp; SLA <span class="tab-count" id="navAlertCount">0</span></button>
+        <button class="nav-tab" data-view="architecture" type="button">Architecture &amp; Docs</button>
+      </nav>
+    </header>
+
+    <main class="main-wrap">
+      <!-- Live Source Banner -->
+      <div class="source-banner" id="sourceBanner">
+        <div class="source-info">
+          <span class="pulse-ring" id="streamIndicator"></span>
+          <span id="srcText">Data source: built-in demo stream (same format as the Kaggle “Web Server Access Logs” dataset). Upload a log file or an entire folder to replay real traffic.</span>
+        </div>
+        <div class="source-actions">
+          <span class="mode-pill" id="backendModePill">Checking backend…</span>
+          <button class="btn sm" id="btnExportJson" type="button">Export JSON</button>
+          <button class="btn sm" id="btnExportCsv" type="button">Export CSV</button>
+        </div>
+      </div>
+
+      <!-- VIEW 1: LIVE DASHBOARD -->
+      <section class="view active" id="view-dashboard">
+        <div class="grid kpi-grid">
+          <article class="card kpi-card">
+            <h3>Overall Uptime</h3>
+            <div class="kpi-val ok" id="kpiUptime">100.00%</div>
+            <div class="kpi-meta" id="kpiUptimeMeta">SLA Target: 99.90%</div>
+          </article>
+          <article class="card kpi-card">
+            <h3>Avg Response Time</h3>
+            <div class="kpi-val ok" id="kpiRt">0 ms</div>
+            <div class="kpi-meta" id="kpiRtMeta">P95: 0 ms · P99: 0 ms</div>
+          </article>
+          <article class="card kpi-card">
+            <h3>Error Rate (5xx)</h3>
+            <div class="kpi-val ok" id="kpiErr">0.00%</div>
+            <div class="kpi-meta" id="kpiErrMeta">0 server failures</div>
+          </article>
+          <article class="card kpi-card">
+            <h3>Requests Processed</h3>
+            <div class="kpi-val" id="kpiTotal">0</div>
+            <div class="kpi-meta" id="kpiTotalMeta">2xx: 0 · 3xx: 0 · 4xx: 0</div>
+          </article>
+        </div>
+
+        <div class="grid two-one">
+          <article class="card">
+            <div class="card-head">
+              <h3>Response Time Trend (Last 60 Requests, ms)</h3>
+              <span class="card-sub" id="chartRtSummary">P95 threshold: 800 ms</span>
+            </div>
+            <div class="chart-box">
+              <canvas id="chartRt"></canvas>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>HTTP Status Classes</h3>
+              <span class="card-sub">Distribution</span>
+            </div>
+            <div class="chart-box">
+              <canvas id="chartStatus"></canvas>
+            </div>
+          </article>
+        </div>
+
+        <article class="card mt-14">
+          <div class="card-head">
+            <h3>Cloud Servers (Rolling Health of Last 50 Requests Each)</h3>
+            <span class="card-sub">IP-hashed across 3 India cloud regions</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Server / Region</th>
+                  <th>Requests</th>
+                  <th>Uptime (50-req)</th>
+                  <th>Avg Response</th>
+                  <th>Errors (5xx)</th>
+                  <th>50-Req History</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="serversTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <div class="grid two-one mt-14">
+          <article class="card">
+            <div class="card-head">
+              <h3>Alerts &amp; Threshold Events</h3>
+              <button class="btn sm" id="btnClearAlerts" type="button">Clear</button>
+            </div>
+            <ul class="alert-list" id="alertsList">
+              <li class="empty-item">No alerts yet.</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Live Request Log</h3>
+              <div class="inline-filters">
+                <input class="input sm" id="logSearch" type="search" placeholder="Filter path or IP…" aria-label="Filter live request log">
+                <select class="input sm" id="logClassFilter" aria-label="Filter status class">
+                  <option value="all">All</option>
+                  <option value="2">2xx</option>
+                  <option value="3">3xx</option>
+                  <option value="4">4xx</option>
+                  <option value="5">5xx</option>
+                </select>
+              </div>
+            </div>
+            <div class="log-stream" id="liveLogStream"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- VIEW 2: WEBSITE MONITORS -->
+      <section class="view" id="view-monitors">
+        <div class="grid two-one">
+          <article class="card">
+            <div class="card-head">
+              <h3>Add Website Endpoint Monitor</h3>
+              <span class="card-sub">HTTP/HTTPS live health probes</span>
+            </div>
+            <form class="monitor-form" id="addMonitorForm">
+              <input class="input" id="monitorNameInput" type="text" placeholder="Service name (e.g. Production API)" required>
+              <input class="input" id="monitorUrlInput" type="url" placeholder="https://example.com" required>
+              <select class="input" id="monitorRegionInput" aria-label="Probe region">
+                <option value="0">AWS · Mumbai (ap-south-1)</option>
+                <option value="1">Azure · Central India</option>
+                <option value="2">GCP · asia-south1</option>
+              </select>
+              <button class="btn primary" type="submit">+ Add Monitor</button>
+            </form>
+            <p class="hint-text" id="monitorBackendHint">
+              Live server-side HTTP probes run through <code>server.py</code> (<code>/api/check</code>) when served locally; in static browser hosting mode, CloudPulse falls back to client-side fetch/timing probes where CORS permits.
+            </p>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Probe Controls</h3>
+              <span class="card-sub">Automated checks</span>
+            </div>
+            <div class="probe-controls">
+              <button class="btn primary" id="btnCheckAllMonitors" type="button">Run Health Checks Now</button>
+              <label class="toggle-row">
+                <input id="autoProbeToggle" type="checkbox" checked>
+                <span>Auto-probe every 30s</span>
+              </label>
+              <div class="kpi-meta" id="lastProbeSummary">Ready to probe endpoints.</div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card mt-14">
+          <div class="card-head">
+            <h3>Configured Website Endpoints</h3>
+            <span class="card-sub">Click Check to run an immediate uptime &amp; latency test</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Endpoint URL</th>
+                  <th>Cloud Region</th>
+                  <th>Last Status</th>
+                  <th>Latency</th>
+                  <th>Recent Checks</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="monitorsTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 3: FOLDER & LOG UPLOAD HUB -->
+      <section class="view" id="view-uploads">
+        <div class="grid equal-two">
+          <article class="card">
+            <div class="card-head">
+              <h3>Upload Log Folder or Files</h3>
+              <span class="card-sub">Supports Apache, Nginx &amp; Kaggle access logs</span>
+            </div>
+            <div class="drop-zone" id="dropZone" tabindex="0">
+              <div class="drop-icon">📂</div>
+              <p class="drop-title">Drag &amp; drop a folder or access log files here</p>
+              <p class="drop-sub">All <code>.log</code>, <code>.txt</code>, and <code>.csv</code> files in a selected folder are parsed and queued sequentially for real-time replay.</p>
+              <div class="drop-actions">
+                <label class="btn primary file-btn">
+                  Choose Folder (All Files)
+                  <input id="hubFolderInput" type="file" webkitdirectory directory multiple hidden>
+                </label>
+                <label class="btn file-btn">
+                  Choose Log File(s)
+                  <input id="hubFilesInput" type="file" multiple accept=".log,.txt,.csv,text/plain" hidden>
+                </label>
+              </div>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Built-in Sample Datasets</h3>
+              <span class="card-sub">One-click log replay</span>
+            </div>
+            <div class="sample-cards">
+              <div class="sample-item">
+                <div>
+                  <strong>ecommerce-access.log</strong>
+                  <p>30 realistic web server requests across 3 subnets with healthy 2xx/3xx traffic, 404 probes, and an isolated 500 error.</p>
+                </div>
+                <button class="btn sm primary" data-sample="samples/ecommerce-access.log" type="button">Load &amp; Replay</button>
+              </div>
+              <div class="sample-item">
+                <div>
+                  <strong>incident-spike.log</strong>
+                  <p>45 requests simulating an Azure Central India 502/503 outage spike (&lt;95% uptime alert) followed by full recovery.</p>
+                </div>
+                <button class="btn sm primary" data-sample="samples/incident-spike.log" type="button">Load &amp; Replay</button>
+              </div>
+              <div class="sample-item">
+                <div>
+                  <strong>Built-in Synthetic Stream</strong>
+                  <p>Continuous live request generator with periodic random cloud incident injection and recovery cycles.</p>
+                </div>
+                <button class="btn sm" id="btnUseDemoStream" type="button">Switch to Demo</button>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <article class="card mt-14">
+          <div class="card-head">
+            <h3>Uploaded File Manifest</h3>
+            <span class="card-sub" id="manifestSummary">No files uploaded yet.</span>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>File / Relative Path</th>
+                  <th>Size</th>
+                  <th>Parsed Requests</th>
+                  <th>Skipped Lines</th>
+                  <th>Status</th>
+                </tr>
+              </thead>
+              <tbody id="uploadManifestBody">
+                <tr><td colspan="5" class="muted-cell">Select a folder or drag files above to inspect and replay them.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+
+        <div class="grid equal-two mt-14">
+          <article class="card">
+            <div class="card-head">
+              <h3>Top Requested Paths</h3>
+              <span class="card-sub">Since last reset</span>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>Path</th><th>Hits</th><th>Errors (5xx)</th><th>Avg Latency</th></tr></thead>
+                <tbody id="topPathsBody"><tr><td colspan="4" class="muted-cell">Waiting for requests…</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-head">
+              <h3>Top Client IPs</h3>
+              <span class="card-sub">Mapped to cloud servers</span>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead><tr><th>Client IP</th><th>Target Server</th><th>Requests</th><th>5xx</th></tr></thead>
+                <tbody id="topIpsBody"><tr><td colspan="4" class="muted-cell">Waiting for requests…</td></tr></tbody>
+              </table>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- VIEW 4: INCIDENTS & SLA -->
+      <section class="view" id="view-incidents">
+        <div class="grid kpi-grid">
+          <article class="card kpi-card">
+            <h3>SLA Target</h3>
+            <div class="kpi-val">99.90%</div>
+            <div class="kpi-meta">Max allowed error rate: 0.10%</div>
+          </article>
+          <article class="card kpi-card">
+            <h3>Observed SLA</h3>
+            <div class="kpi-val ok" id="slaObserved">100.00%</div>
+            <div class="kpi-meta" id="slaBudgetText">Error budget healthy</div>
+          </article>
+          <article class="card kpi-card">
+            <h3>Active Server Alerts</h3>
+            <div class="kpi-val" id="slaActiveCount">0</div>
+            <div class="kpi-meta">Triggered below 95% rolling uptime</div>
+          </article>
+          <article class="card kpi-card">
+            <h3>Total Incident Events</h3>
+            <div class="kpi-val" id="slaTotalEvents">0</div>
+            <div class="kpi-meta">Outages, recoveries &amp; latency spikes</div>
+          </article>
+        </div>
+
+        <article class="card mt-14">
+          <div class="card-head">
+            <h3>SLA Error Budget Consumption</h3>
+            <span class="card-sub" id="slaProgressLabel">0% consumed</span>
+          </div>
+          <div class="budget-bar">
+            <div class="budget-fill ok" id="slaBudgetBar" style="width: 0%"></div>
+          </div>
+        </article>
+
+        <article class="card mt-14">
+          <div class="card-head">
+            <h3>Full Incident &amp; Alert Timeline</h3>
+            <button class="btn sm" id="btnAckAllAlerts" type="button">Acknowledge All</button>
+          </div>
+          <div class="table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Time</th>
+                  <th>Severity</th>
+                  <th>Source</th>
+                  <th>Message</th>
+                  <th>State</th>
+                </tr>
+              </thead>
+              <tbody id="incidentTableBody">
+                <tr><td colspan="5" class="muted-cell">No incidents recorded yet.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- VIEW 5: ARCHITECTURE & DOCS -->
+      <section class="view" id="view-architecture">
+        <div class="card">
+          <div class="card-head">
+            <h3>How CloudPulse Works</h3>
+            <span class="card-sub">Architecture, SLA rules &amp; deployment</span>
+          </div>
+          <div class="arch-flow">
+            <div class="arch-node">
+              <div class="arch-step">1. Traffic &amp; Log Ingestion</div>
+              <p>Reads Apache/Nginx/Kaggle Combined Access Logs (single file or entire folder batch) or runs live HTTP/HTTPS endpoint checks.</p>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-node">
+              <div class="arch-step">2. Cloud Region Routing</div>
+              <p>Routes each request by client IP last octet (<code>octet % 3</code>) across <b>AWS · Mumbai</b>, <b>Azure · Central India</b>, and <b>GCP · asia-south1</b>.</p>
+            </div>
+            <div class="arch-arrow" aria-hidden="true">→</div>
+            <div class="arch-node">
+              <div class="arch-step">3. SLA &amp; Alert Engine</div>
+              <p>Flags HTTP <code>&gt;= 500</code> as failures, computes rolling 50-request uptime, fires alerts below <b>95%</b> (min 20 reqs), and clears at <b>99%</b>.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid equal-two mt-14">
+          <article class="card about-card">
+            <h3>Monitoring Rules &amp; Latency Estimation</h3>
+            <p><b>Failure Definition:</b> Any HTTP response with status code <code>500</code> or higher is counted as a failure. <code>Uptime % = successful requests ÷ total requests</code>.</p>
+            <p><b>Alert Thresholds:</b> When a cloud server’s rolling 50-request uptime drops below <code>95%</code> (with at least 20 samples), a critical alert is raised; it automatically resolves when rolling uptime recovers to <code>&gt;= 99%</code>. Non-5xx requests slower than <code>1500 ms</code> can trigger latency warnings.</p>
+            <p><b>Response Time Model:</b> Standard Kaggle/Apache access logs do not include a response-time column, so latency is estimated from response bytes sent (<code>30 + bytes/250 + jitter</code>) with simulated upstream slowdowns during 5xx errors. Status codes, paths, timestamps, and IPs come directly from the uploaded files.</p>
+          </article>
+
+          <article class="card about-card">
+            <h3>Hosting &amp; Local Server Guide</h3>
+            <p><b>Static Cloud Hosting:</b> Because the core dashboard runs completely in the browser, you can host <code>index.html</code>, <code>styles.css</code>, <code>app.js</code>, and <code>samples/</code> directly on <b>AWS S3</b>, <b>Azure Static Web Apps</b>, <b>Netlify</b>, or <b>GitHub Pages</b>.</p>
+            <p><b>Local Full-Stack Mode (Python 3):</b> Run <code>python server.py</code> in the project root to serve the website on <code>http://localhost:8080</code> and unlock server-side live URL health checks (<code>POST /api/check</code>) without browser CORS restrictions.</p>
+            <p><b>Supported Log Formats:</b> Standard Apache/Nginx Common &amp; Combined access log lines matching <code>IP - - [timestamp] "METHOD /path HTTP/x" STATUS BYTES</code>.</p>
+          </article>
+        </div>
+      </section>
+    </main>
+  </div>
+</body>
+</html>

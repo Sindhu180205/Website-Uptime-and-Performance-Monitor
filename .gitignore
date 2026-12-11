@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.log.gz
+*.zip
+.DS_Store
+Thumbs.db
+.vscode/
+
+# Keep built-in small sample logs, ignore multi-MB downloaded Kaggle datasets
+samples/access.log
+samples/*large*.log
